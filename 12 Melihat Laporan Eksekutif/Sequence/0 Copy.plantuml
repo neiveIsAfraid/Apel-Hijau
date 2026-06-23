@@ -1,0 +1,115 @@
+@startuml
+title Sequence Diagram - Melihat Laporan Eksekutif (Dashboard KPI & Perbandingan Periode)
+
+actor "director: Director" as director
+
+participant ":DashboardController" as controller
+participant ":DashboardService" as dashboardService
+participant ":AggregationService" as aggService
+participant ":ComparisonService" as compService
+participant ":Database" as db
+
+== Step 1-2: Open Executive Dashboard (Default Period) ==
+director -> controller: openExecutiveDashboard()
+activate controller
+
+controller -> dashboardService: loadDefaultDashboard()
+activate dashboardService
+dashboardService -> aggService: aggregateDataForPeriod(defaultStartDate, defaultEndDate)
+activate aggService
+aggService -> db: runAggregationQuery(defaultStartDate, defaultEndDate)
+activate db
+
+alt timeout or excessive load
+    db --> aggService: error("timeout")
+    deactivate db
+    aggService --> dashboardService: aggregationResult(error="timeout")
+    deactivate aggService
+    dashboardService --> controller: dashboardResult(error="timeout")
+    deactivate dashboardService
+    controller --> director: showTimeoutWarning("Beban pemrosesan terlalu besar, persempit rentang waktu")
+    deactivate controller
+else data loaded
+    db --> aggService: aggregatedData(kpiMetrics, charts)
+    deactivate db
+    aggService --> dashboardService: aggregationResult(data, success=true)
+    deactivate aggService
+    dashboardService --> controller: dashboardResult(kpiData, chartData)
+    deactivate dashboardService
+    controller --> director: renderDashboardWithKPIs(kpiData, chartData)
+    deactivate controller
+end
+
+== Step 4: Director reviews default dashboard ==
+director -> controller: analyzeDashboard()
+note right: Director melihat data default
+
+== Alternative: Compare Periods ==
+director -> controller: openPeriodComparison()
+activate controller
+
+controller -> dashboardService: getComparisonForm()
+activate dashboardService
+dashboardService --> controller: comparisonFormTemplate
+deactivate dashboardService
+controller --> director: displayPeriodSelectionForm()
+deactivate controller
+
+director -> controller: submitPeriods(period1, period2)
+activate controller
+
+controller -> dashboardService: validatePeriods(period1, period2)
+activate dashboardService
+dashboardService -> db: checkDataAvailability(period1)
+activate db
+db --> dashboardService: dataExists1
+deactivate db
+dashboardService -> db: checkDataAvailability(period2)
+activate db
+db --> dashboardService: dataExists2
+deactivate db
+
+alt not valid (e.g., empty periods or invalid range)
+    dashboardService --> controller: validationResult(valid=false, errorMsg)
+    deactivate dashboardService
+    controller --> director: showValidationError(errorMsg)
+    deactivate controller
+else periods valid
+    dashboardService --> controller: validationResult(valid=true)
+    deactivate dashboardService
+
+    controller -> compService: comparePeriods(period1, period2)
+    activate compService
+    compService -> aggService: aggregateDataForPeriod(period1.start, period1.end)
+    activate aggService
+    aggService -> db: runAggregationQuery(period1)
+    activate db
+    db --> aggService: dataPeriod1
+    deactivate db
+    aggService --> compService: period1Data
+    deactivate aggService
+
+    compService -> aggService: aggregateDataForPeriod(period2.start, period2.end)
+    activate aggService
+    aggService -> db: runAggregationQuery(period2)
+    activate db
+    db --> aggService: dataPeriod2
+    deactivate db
+    aggService --> compService: period2Data
+    deactivate aggService
+
+    alt period1Data.isEmpty() or period2Data.isEmpty()
+        compService --> controller: comparisonResult(insufficientData=true)
+        deactivate compService
+        controller --> director: showWarning("Data historis tidak mencukupi untuk perbandingan")
+        deactivate controller
+    else both periods have data
+        compService -> compService: calculateComparisonMetrics(period1Data, period2Data)
+        compService --> controller: comparisonResult(comparisonMetrics, charts)
+        deactivate compService
+        controller --> director: renderComparisonDashboard(comparisonMetrics, charts)
+        deactivate controller
+    end
+end
+
+@enduml

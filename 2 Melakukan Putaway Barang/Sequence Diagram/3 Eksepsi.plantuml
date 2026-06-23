@@ -1,0 +1,36 @@
+@startuml
+title Sequence Diagram - Alur Eksepsi (Barang Tidak Lolos QC)
+
+actor "staff : StaffGudang" as staff
+participant ":PutawayController" as controller
+participant ":ItemService" as itemService
+participant ":ReportService" as reportService
+participant ":Database" as db
+
+staff -> controller: selectPutawayMenu()
+activate controller
+' ... (fetch staging items, staff memilih item)
+
+controller -> itemService: checkQcStatus(itemId)
+activate itemService
+itemService -> db: getQcResult(itemId)
+activate db
+db --> itemService: qcResult = "FAILED"
+deactivate db
+itemService --> controller: qcPassed = false
+deactivate itemService
+
+controller -> reportService: generatePutawayExceptionReport(itemId, reason="QC Failed")
+activate reportService
+reportService -> db: saveExceptionReport(putawayId, qcFailure)
+deactivate reportService
+
+controller -> staff: showMessage("Barang tidak lolos QC, proses ditunda. Koordinasi dengan supplier.")
+deactivate controller
+
+note right of staff
+  Staff melakukan koordinasi dengan supplier
+  untuk penggantian barang (di luar sistem).
+end note
+
+@enduml

@@ -1,0 +1,143 @@
+@startuml
+title Combined Sequence Diagram - Receive Goods (Normal, Batch, Exceptions)
+
+actor "staff: StaffGudang" as Staff
+participant ":PenerimaanController" as Controller
+participant ":POService" as PO
+participant ":GoodsReceiptService" as GR
+participant ":StockService" as Stock
+database ":Database" as DB
+
+' 1. Menu utama
+Staff -> Controller: selectReceiveMenu()
+activate Staff
+activate Controller
+Controller --> Staff: menuReady
+deactivate Controller
+
+' 2. Input nomor PO
+Staff -> Controller: enterPONumber(poNumber)
+activate Controller
+Controller -> PO: validatePO(poNumber)
+activate PO
+PO -> DB: findPO(poNumber)
+activate DB
+DB --> PO: poData or null
+deactivate DB
+
+alt poData == null or poData.status == "CLOSED"
+    PO --> Controller: validationResult(false, errorCode)
+    deactivate PO
+    Controller --> Staff: showError(errorMessage)
+    note right: Process stops (invalid or closed PO)
+    Staff -> Controller: closeForm()
+    Controller --> Staff: formClosed
+    ' Selesai di jalur error
+    deactivate Controller
+
+else valid PO
+    PO --> Controller: validationResult(true, poItems)
+    deactivate PO
+    Controller --> Staff: displayPOItems(poItems)
+    ' Selesai menampilkan PO, siap terima input item
+    deactivate Controller
+
+    ' 3. Loop untuk setiap item
+    loop for each item in poItems
+        ' 3a. Input quantity
+        Staff -> Controller: inputActualQty(itemId, actualQty)
+        activate Controller
+        Controller -> PO: checkRemainingQty(itemId, actualQty)
+        activate PO
+        PO --> Controller: remainingQty or valid flag
+        deactivate PO
+
+        alt actualQty > remainingQty
+            Controller --> Staff: showError("Quantity exceeds remaining", remainingQty)
+            note right: Staff must re-enter quantity
+            Staff -> Controller: inputActualQty(itemId, newQty)
+            Controller -> PO: checkRemainingQty(itemId, newQty)
+            activate PO
+            PO --> Controller: isWithinRemaining(true)
+            deactivate PO
+        else quantity OK
+            ' tidak ada aksi
+        end
+        ' Selesai memproses quantity
+        deactivate Controller
+
+        ' 3b. Input batch (jika diperlukan)
+        alt batchRequired = true
+            Staff -> Controller: inputBatchAndExpiry(itemId, batchNo, expiryDate)
+            activate Controller
+            Controller -> Stock: storeTempBatch(itemId, batchNo, expiryDate)
+            activate Stock
+            Stock -> DB: insertTempBatch(batchData)
+            activate DB
+            DB --> Stock: success
+            deactivate DB
+            Stock --> Controller: tempStored
+            deactivate Stock
+            ' Selesai memproses batch
+            deactivate Controller
+        end
+    end
+
+    ' 4. Konfirmasi penerimaan
+    Staff -> Controller: confirmReceipt()
+    activate Controller
+
+    alt hasBatch (any item)
+        Controller -> GR: createGoodsReceiptWithBatch(goodsReceiptData, batchList)
+        activate GR
+        GR -> DB: saveGRN(grnData)
+        activate DB
+        DB --> GR: grnNumber
+        deactivate DB
+        GR --> Controller: grnCreated(grnNumber)
+        deactivate GR
+    else no batch
+        Controller -> GR: createGoodsReceipt(goodsReceiptData)
+        activate GR
+        GR -> DB: saveGRN(grnData)
+        activate DB
+        DB --> GR: grnNumber
+        deactivate DB
+        GR --> Controller: grnCreated(grnNumber)
+        deactivate GR
+    end
+
+    Controller -> PO: updatePOStatus(poNumber, "FullyReceived")
+    activate PO
+    PO -> DB: updatePO(poNumber, status)
+    activate DB
+    DB --> PO: success
+    deactivate DB
+    deactivate PO
+
+    alt hasBatch
+        Controller -> Stock: moveBatchFromTempToStaging(batchList)
+        activate Stock
+        Stock -> DB: insertStagingStockWithBatch(batchList)
+        activate DB
+        DB --> Stock: success
+        deactivate DB
+        Stock --> Controller: success
+        deactivate Stock
+    else no batch
+        Controller -> Stock: addToStagingStock(itemList)
+        activate Stock
+        Stock -> DB: insertStagingStock(itemList)
+        activate DB
+        DB --> Stock: success
+        deactivate DB
+        Stock --> Controller: success
+        deactivate Stock
+    end
+
+    Controller --> Staff: showGRN(grnNumber)
+    ' Selesai semua proses normal
+    deactivate Controller
+end
+
+@enduml

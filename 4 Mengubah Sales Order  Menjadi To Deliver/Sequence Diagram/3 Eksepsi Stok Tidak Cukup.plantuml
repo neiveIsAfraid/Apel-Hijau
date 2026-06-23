@@ -1,0 +1,137 @@
+@startuml
+title Sequence Diagram - Menerima Sales Order (Exception: Insufficient Stock)
+
+actor "staff: StaffGudang" as staff
+
+participant ":SalesOrderController" as controller
+participant ":SalesOrderService" as soService
+participant ":StockService" as stockService
+participant ":AllocationService" as allocService
+participant ":BackorderService" as boService
+participant ":Database" as db
+
+== Step 4: Stock check fails ==
+activate staff
+staff -> controller: verifyOrder(orderId)
+activate controller
+
+controller -> stockService: checkStockAvailability(orderId)
+activate stockService
+
+stockService -> db: getOrderItems(orderId)
+activate db
+db --> stockService: items
+deactivate db
+
+loop for each item
+    stockService -> db: getAvailableStock(itemId)
+    activate db
+    db --> stockService: availableQty
+    deactivate db
+    alt availableQty < requestedQty
+        stockService --> stockService: markInsufficient(itemId)
+    end
+end
+
+stockService --> controller: stockCheckResult(available=false, shortageDetails)
+deactivate stockService
+
+controller --> staff: showStockInsufficientWarning(available, requested)
+deactivate controller
+
+== Step: System presents 3 options ==
+staff -> controller: selectOption(orderId, option, partialQty=null)
+activate controller
+
+alt option == "Batalkan Pesanan"
+    controller -> soService: cancelOrder(orderId)
+    activate soService
+    soService -> db: updateOrderStatus(orderId, "Cancelled")
+    activate db
+    db --> soService: statusUpdated
+    deactivate db
+    soService --> controller: orderCancelled
+    deactivate soService
+    controller --> staff: showCancelledMessage()
+    
+else option == "Backorder"
+    controller -> soService: setOrderBackorder(orderId)
+    activate soService
+    soService -> db: updateOrderStatus(orderId, "Backorder")
+    activate db
+    db --> soService: statusUpdated
+    deactivate db
+    soService -> boService: registerBackorder(orderId, fullQty)
+    activate boService
+    boService -> db: insertBackorderRecord(orderId, fullQty)
+    activate db
+    db --> boService: boId
+    deactivate db
+    boService --> soService: backorderRegistered
+    deactivate boService
+    soService --> controller: backorderSet
+    deactivate soService
+    controller --> staff: showBackorderCreatedMessage()
+    
+else option == "Pengiriman Parsial"
+    staff -> controller: enterPartialQty(orderId, itemId, partialQty)
+    activate controller
+    controller -> soService: processPartialOrder(orderId, partialQtyMap)
+    activate soService
+    
+    soService -> db: updateOrderItemsQty(orderId, partialQtyMap)
+    activate db
+    db --> soService: itemsUpdated
+    deactivate db
+    
+    soService -> boService: createBackorderForRemaining(orderId, remainingQtyMap)
+    activate boService
+    boService -> db: insertBackorderRecord(orderId, remainingQty)
+    activate db
+    db --> boService: boId
+    deactivate db
+    boService --> soService: backorderCreated
+    deactivate boService
+    
+    ' Continue with normal confirmation flow for partial qty
+    soService -> stockService: checkStockForPartial(orderId, partialQtyMap)
+    activate stockService
+    stockService -> db: getAvailableStockForPartial(orderId, partialQtyMap)
+    activate db
+    db --> stockService: stockValid
+    deactivate db
+    stockService -> allocService: createSoftAllocationForPartial(orderId, partialQtyMap)
+    activate allocService
+    allocService -> db: insertSoftAllocPartial(...)
+    activate db
+    db --> allocService: allocId
+    deactivate db
+    allocService --> stockService: softAllocDone
+    deactivate allocService
+    stockService --> soService: partialStockReady
+    deactivate stockService
+    
+    soService -> db: updateOrderStatus(orderId, "Confirmed")
+    activate db
+    db --> soService: statusUpdated
+    deactivate db
+    
+    soService -> allocService: convertSoftToHardAllocation(orderId)
+    activate allocService
+    allocService -> db: updateAllocType(orderId, "HARD")
+    activate db
+    db --> allocService: updated
+    deactivate db
+    allocService --> soService: hardAllocDone
+    deactivate allocService
+    
+    soService --> controller: partialOrderConfirmed
+    deactivate soService
+    
+    controller --> staff: showPartialSuccessMessage()
+    deactivate controller
+end
+
+deactivate controller
+
+@enduml

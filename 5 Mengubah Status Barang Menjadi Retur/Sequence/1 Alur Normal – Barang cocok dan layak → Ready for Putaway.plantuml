@@ -1,0 +1,117 @@
+@startuml
+title Sequence Diagram - Memproses Retur Barang (Normal: Match & Eligible)
+
+actor "staff: StaffGudang" as staff
+
+participant ":ReturnController" as controller
+participant ":ReturnService" as returnService
+participant ":StockService" as stockService
+participant ":InspectionService" as inspectionService
+participant ":Database" as db
+
+== Step 1-2: Open Return Menu & Enter Reference ==
+staff -> controller: openReturnMenu()
+activate controller
+
+controller -> returnService: fetchReturnableReferences()
+activate returnService
+returnService -> db: findOpenReturns()
+activate db
+db --> returnService: referenceList
+deactivate db
+returnService --> controller: references
+deactivate returnService
+
+controller --> staff: displayReferenceInputForm()
+deactivate controller
+
+staff -> controller: enterReferenceNumber(rmaOrSoNumber)
+activate controller
+
+controller -> returnService: validateReference(rmaOrSoNumber)
+activate returnService
+returnService -> db: findReferenceByNumber(rmaOrSoNumber)
+activate db
+db --> returnService: referenceData
+deactivate db
+returnService --> controller: validationResult(valid, items)
+deactivate returnService
+
+controller --> staff: displayReturnItems()
+deactivate controller
+
+== Step 3-4: Match Physical Goods & Enter Actual Qty ==
+staff -> controller: inputActualQuantities(itemQtyMap)
+activate controller
+
+controller -> returnService: matchPhysicalGoods(referenceId, itemQtyMap)
+activate returnService
+returnService -> db: getExpectedReturnQty(referenceId)
+activate db
+db --> returnService: expectedQtyMap
+deactivate db
+
+alt match successful
+    returnService --> controller: matchResult(success)
+else mismatch
+    returnService --> controller: matchResult(failed)
+    note right: handled in exception flow
+end
+deactivate returnService
+
+controller --> staff: showMatchSuccess()
+deactivate controller
+
+== Step 5-6: Process Return & Move to Staging ==
+staff -> controller: processReturn()
+activate controller
+
+controller -> returnService: recordReturn(referenceId, actualQtyMap)
+activate returnService
+returnService -> db: insertReturnReceipt(referenceId, actualQtyMap, status="Pending Inspection")
+activate db
+db --> returnService: receiptId
+deactivate db
+returnService --> controller: returnRecorded(stagingLocation)
+deactivate returnService
+
+controller --> staff: showInspectionForm()
+deactivate controller
+
+== Step 7: Check Eligibility (Layak) ==
+staff -> controller: submitEligibility(receiptId, "Layak", notes)
+activate controller
+
+controller -> inspectionService: inspectReturnGoods(receiptId, "Layak", notes)
+activate inspectionService
+
+inspectionService -> db: saveInspectionResult(receiptId, "Layak", notes)
+activate db
+db --> inspectionService: saved
+deactivate db
+
+inspectionService -> stockService: moveToReadyForPutaway(receiptId)
+activate stockService
+stockService -> db: updateStockStatus(receiptId, "ReadyForPutaway")
+activate db
+db --> stockService: statusUpdated
+deactivate db
+stockService -> db: changePhysicalLocation(receiptId, "StagingPutaway")
+activate db
+db --> stockService: locationChanged
+deactivate db
+stockService --> inspectionService: moved
+deactivate stockService
+
+inspectionService -> db: updateReturnDocumentStatus(receiptId, "Completed - ReadyForPutaway")
+activate db
+db --> inspectionService: docUpdated
+deactivate db
+
+inspectionService --> controller: inspectionCompleted
+deactivate inspectionService
+
+controller --> staff: showSuccessNotification()
+deactivate controller
+
+@enduml

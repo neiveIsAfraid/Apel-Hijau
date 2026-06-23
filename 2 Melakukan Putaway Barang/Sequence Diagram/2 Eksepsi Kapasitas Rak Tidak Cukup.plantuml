@@ -1,0 +1,89 @@
+@startuml
+title Sequence Diagram - Alur Alternatif (Kapasitas Rak Tidak Cukup -> Rak Tambahan)
+
+actor "staff : StaffGudang" as staff
+participant ":PutawayController" as controller
+participant ":ItemService" as itemService
+participant ":LocationService" as locationService
+participant ":StockService" as stockService
+participant ":ReportService" as reportService
+participant ":Database" as db
+
+staff -> controller: selectPutawayMenu()
+activate controller
+' ... (fetch staging & pilih item, asumsikan lolos QC)
+
+controller -> itemService: checkQcStatus(itemId)
+activate itemService
+itemService --> controller: qcPassed = true
+deactivate itemService
+
+controller -> locationService: getRecommendedLocation(itemId, quantity)
+activate locationService
+locationService -> db: queryLocationRules(itemId)
+activate db
+db --> locationService: firstLocationId
+deactivate db
+locationService --> controller: firstLocationId
+deactivate locationService
+
+controller -> locationService: checkCapacity(firstLocationId, quantity)
+activate locationService
+locationService -> db: getCurrentCapacity(firstLocationId)
+activate db
+db --> locationService: availableCapacity1
+deactivate db
+locationService --> controller: availableCapacity1 (less than quantity)
+deactivate locationService
+
+' Staff input sebagian ke rak pertama
+controller --> staff: suggestPartialPutaway(firstLocationId, availableCapacity1)
+staff -> controller: inputPartialQuantity(availableCapacity1)
+
+controller -> stockService: moveStock(stagingLocation, firstLocationId, availableCapacity1)
+activate stockService
+stockService -> db: updateStock(stagingLocation, -availableCapacity1)
+activate db
+stockService -> db: updateStock(firstLocationId, +availableCapacity1)
+db --> stockService: updateStockStatus("success")
+deactivate db
+stockService --> controller: moveStockStatus("success")
+deactivate stockService
+
+' Sisa barang
+'sisa = quantity - availableCapacity1
+controller -> locationService: findAlternativeLocations(itemId, sisa)
+activate locationService
+locationService -> db: queryAvailableLocations(itemId, capacityNeeded=sisa)
+activate db
+db --> locationService: secondLocationId
+deactivate db
+locationService --> controller: secondLocationId
+deactivate locationService
+
+staff -> controller: confirmRemainingPutaway(secondLocationId, sisa)
+
+controller -> locationService: checkCapacity(secondLocationId, sisa)
+activate locationService
+locationService -> db: getCurrentCapacity(secondLocationId)
+activate db
+db --> locationService: availableCapacity2
+deactivate db
+locationService --> controller: isEnough = true
+deactivate locationService
+
+controller -> stockService: moveStock(stagingLocation, secondLocationId, sisa)
+activate stockService
+stockService -> db: updateStock(stagingLocation, -sisa)
+stockService -> db: updateStock(secondLocationId, +sisa)
+deactivate stockService
+
+controller -> reportService: generateMultiLocationPutawayReport(itemId, [(firstLocationId, availableCapacity1), (secondLocationId, sisa)])
+activate reportService
+reportService -> db: saveReport(putawayDataMulti)
+deactivate reportService
+
+controller --> staff: showSuccessMessage()
+deactivate controller
+
+@enduml

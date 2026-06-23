@@ -1,0 +1,201 @@
+@startuml
+title Sequence Diagram - Alur Putaway (Normal, Alternatif Kapasitas, Eksepsi QC)
+
+actor "staff : StaffGudang" as staff
+participant ":PutawayController" as controller
+participant ":PutawayTaskService" as taskService
+participant ":ItemService" as itemService
+participant ":LocationService" as locationService
+participant ":StockService" as stockService
+participant ":ReportService" as reportService
+participant ":Database" as db
+
+' --- 1. Menu dan pilih staging item ---
+staff -> controller: selectPutawayMenu()
+activate staff
+activate controller
+
+controller -> taskService: fetchStagingItems()
+activate taskService
+taskService -> db: queryStagingItems()
+activate db
+db --> taskService: itemList
+deactivate db
+taskService --> controller: displayStagingItems(itemList)
+deactivate taskService
+deactivate controller
+
+staff -> controller: selectItem(itemId)
+activate controller
+
+controller -> itemService: getItemDetails(itemId)
+activate itemService
+itemService -> db: findItem(itemId)
+activate db
+db --> itemService: itemData
+deactivate db
+itemService --> controller: itemData
+deactivate itemService
+deactivate controller
+
+' --- 2. Cek status QC ---
+controller -> itemService: checkQcStatus(itemId)
+activate controller
+activate itemService
+itemService -> db: getQcResult(itemId)
+activate db
+db --> itemService: qcResult
+deactivate db
+itemService --> controller: qcPassed
+deactivate itemService
+deactivate controller
+
+alt qcPassed == false
+    ' --- EKSEPSI : QC Gagal ---
+    controller -> reportService: generatePutawayExceptionReport(itemId, "QC Failed")
+    activate controller
+    activate reportService
+    reportService -> db: saveExceptionReport(putawayId, qcFailure)
+    activate db
+    db --> reportService: success
+    deactivate db
+    reportService --> controller: reportSaved
+    deactivate reportService
+    deactivate controller
+
+    controller --> staff: showMessage("Barang tidak lolos QC, proses ditunda.")
+    activate controller
+    deactivate controller
+    note right of staff
+        Staff melakukan koordinasi dengan supplier
+        untuk penggantian barang (di luar sistem).
+    end note
+
+else qcPassed == true
+    ' --- 3. Rekomendasi lokasi ---
+    controller -> locationService: getRecommendedLocation(itemId, quantity)
+    activate controller
+    activate locationService
+    locationService -> db: queryLocationRules(itemId)
+    activate db
+    db --> locationService: recommendedLocationId
+    deactivate db
+    locationService --> controller: recommendedLocationId
+    deactivate locationService
+    deactivate controller
+
+    ' --- 4. Cek kapasitas lokasi utama ---
+    controller -> locationService: checkCapacity(recommendedLocationId, quantity)
+    activate controller
+    activate locationService
+    locationService -> db: getCurrentCapacity(recommendedLocationId)
+    activate db
+    db --> locationService: availableCapacity
+    deactivate db
+    locationService --> controller: availableCapacity
+    deactivate locationService
+    deactivate controller
+
+    alt availableCapacity >= quantity
+        ' --- ALUR NORMAL : Kapasitas Cukup ---
+        controller --> staff: showRecommendedLocation(recommendedLocationId, quantity)
+        activate controller
+        deactivate controller
+
+        staff -> controller: confirmPutaway(recommendedLocationId, quantity)
+        activate controller
+
+        controller -> stockService: moveStock(stagingLocation, recommendedLocationId, quantity)
+        activate stockService
+        stockService -> db: updateStock(stagingLocation, quantity)
+        activate db
+        stockService -> db: updateStock(recommendedLocationId, quantity)
+        deactivate stockService
+        deactivate db
+
+        controller -> reportService: generatePutawayReport(itemId, recommendedLocationId, quantity)
+        activate reportService
+        reportService -> db: saveReport(putawayData)
+        activate db
+        db --> reportService: success
+        deactivate db
+        reportService --> controller: reportSaved
+        deactivate reportService
+
+        controller --> staff: showSuccessMessage()
+        deactivate controller
+
+    else availableCapacity < quantity
+        ' --- ALUR ALTERNATIF : Kapasitas Tidak Cukup ---
+        ' partialQty = availableCapacity
+        ' remainingQty = quantity - availableCapacity
+
+        controller --> staff: suggestPartialPutaway(recommendedLocationId, availableCapacity)
+        activate controller
+        deactivate controller
+        
+        staff -> controller: inputPartialQuantity(availableCapacity)
+        activate controller
+
+        controller -> stockService: moveStock(stagingLocation, recommendedLocationId, availableCapacity)
+        activate stockService
+        stockService -> db: updateStock(stagingLocation, availableCapacity)
+        activate db
+        db --> stockService: success
+        deactivate db
+        stockService -> db: updateStock(recommendedLocationId, availableCapacity)
+        activate db
+        db --> stockService: success
+        deactivate db
+        
+        deactivate stockService
+
+        ' Cari lokasi alternatif untuk sisa barang (remainingQty)
+        controller -> locationService: findAlternativeLocations(itemId, remainingQty)
+        note right: remainingQty = quantity - availableCapacity
+        activate locationService
+        locationService -> db: queryAvailableLocations(itemId, remainingQty)
+        activate db
+        db --> locationService: secondLocationId
+        deactivate db
+        locationService --> controller: secondLocationId
+        deactivate locationService
+
+        staff -> controller: confirmRemainingPutaway(secondLocationId, remainingQty)
+
+        controller -> locationService: checkCapacity(secondLocationId, remainingQty)
+        activate locationService
+        locationService -> db: getCurrentCapacity(secondLocationId)
+        activate db
+        db --> locationService: availableCapacity2
+        deactivate db
+        locationService --> controller: isEnough (true)
+        deactivate locationService
+
+        controller -> stockService: moveStock(stagingLocation, secondLocationId, remainingQty)
+        activate stockService
+        stockService -> db: updateStock(stagingLocation, remainingQty)
+        activate db
+        db --> stockService: success
+        deactivate db
+        stockService -> db: updateStock(secondLocationId, remainingQty)
+        activate db
+        db --> stockService: success
+        deactivate db
+        deactivate stockService
+
+        controller -> reportService: generateMultiLocationPutawayReport(itemId, recommendedLocationId, availableCapacity, secondLocationId, remainingQty)
+        activate reportService
+        reportService -> db: saveReport(putawayDataMulti)
+        activate db
+        db --> reportService: success
+        deactivate db
+        reportService --> controller: reportSaved
+        deactivate reportService
+
+        controller --> staff: showSuccessMessage()
+        deactivate controller
+    end
+end
+
+@enduml

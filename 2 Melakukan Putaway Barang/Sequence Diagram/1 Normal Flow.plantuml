@@ -1,0 +1,78 @@
+@startumlSequence Diagram - Alur Normal Putaway (Lolos QC & Kapasitas Cukup)
+title Sequence Diagram - Alur Normal Putaway (Lolos QC & Kapasitas Cukup)
+
+actor "staff : StaffGudang" as staff
+participant ":PutawayController" as controller
+participant ":PutawayTaskService" as taskService
+participant ":ItemService" as itemService
+participant ":LocationService" as locationService
+participant ":StockService" as stockService
+participant ":ReportService" as reportService
+participant ":Database" as db
+
+staff -> controller: selectPutawayMenu()
+activate controller
+activate staff
+
+controller -> taskService: fetchStagingItems()
+activate taskService
+taskService -> db: queryStagingItems()
+activate db
+db --> taskService: itemList
+deactivate db
+taskService --> controller: displayStagingItems(itemList)
+deactivate taskService
+
+staff -> controller: selectItem(itemId)
+controller -> itemService: getItemDetails(itemId)
+activate itemService
+itemService -> db: findItem(itemId)
+activate db
+db --> itemService: itemData
+deactivate db
+itemService --> controller: itemData
+deactivate itemService
+
+controller -> itemService: checkQcStatus(itemId)
+activate itemService
+itemService --> controller: qcPassed = true
+deactivate itemService
+
+controller -> locationService: getRecommendedLocation(itemId, quantity)
+activate locationService
+locationService -> db: queryLocationRules(itemId)
+activate db
+db --> locationService: recommendedLocationId
+deactivate db
+locationService --> controller: recommendedLocationId
+deactivate locationService
+
+staff -> controller: confirmPutaway(locationId, quantity)
+controller -> locationService: checkCapacity(locationId, quantity)
+activate locationService
+locationService -> db: getCurrentCapacity(locationId)
+activate db
+db --> locationService: availableCapacity
+deactivate db
+locationService --> controller: isCapacityEnough = true
+deactivate locationService
+
+controller -> stockService: moveStock(stagingLocation, locationId, quantity)
+activate stockService
+stockService -> db: updateStock(stagingLocation, -quantity)
+stockService -> db: updateStock(locationId, +quantity)
+deactivate stockService
+
+controller -> reportService: generatePutawayReport(itemId, locationId, quantity)
+activate reportService
+reportService -> db: saveReport(putawayData)
+
+activate db
+db --> reportService: reportStatus("success") 
+deactivate db
+reportService --> controller: saveReportStatus("success")
+deactivate reportService
+controller --> staff: showSuccessMessage()
+deactivate controller
+
+@enduml

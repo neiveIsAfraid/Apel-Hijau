@@ -1,0 +1,107 @@
+@startuml
+title Sequence Diagram - Menonaktifkan Produk
+
+actor "aktor: AdminGudang" as actor
+
+participant ":ProductController" as controller
+participant ":ProductService" as productService
+participant ":TransactionService" as transactionService
+participant ":Database" as db
+
+actor -> controller: openProductList()
+activate controller
+
+controller -> productService: fetchActiveProducts()
+activate productService
+productService -> db: findProductsByStatus("Aktif")
+activate db
+db --> productService: activeProductList
+deactivate db
+productService --> controller: activeProductList
+deactivate productService
+
+controller --> actor: displayProductList()
+deactivate controller
+
+actor -> controller: selectProduct(productId)
+activate controller
+
+controller -> productService: getProductDetail(productId)
+activate productService
+productService -> db: findProductById(productId)
+activate db
+db --> productService: productDetail
+deactivate db
+productService --> controller: productDetail
+deactivate productService
+
+controller --> actor: displayProductDetail()
+deactivate controller
+
+actor -> controller: openDeactivateProduct(productId)
+activate controller
+
+controller -> productService: getProductForDeactivation(productId)
+activate productService
+productService -> db: findProductWithRelations(productId)
+activate db
+db --> productService: productData
+deactivate db
+productService --> controller: productData
+deactivate productService
+
+controller --> actor: displayDeactivationForm(productData)
+deactivate controller
+
+actor -> controller: submitDeactivation(productId, reason)
+activate controller
+
+controller -> transactionService: checkActiveTransactions(productId)
+activate transactionService
+transactionService -> db: countOpenPOByProduct(productId)
+activate db
+db --> transactionService: openPOCount
+deactivate db
+transactionService -> db: countOpenSOByProduct(productId)
+activate db
+db --> transactionService: openSOCount
+deactivate db
+transactionService -> db: countPendingReturnByProduct(productId)
+activate db
+db --> transactionService: pendingReturnCount
+deactivate db
+transactionService --> controller: activeTransactionCount(poCount, soCount, returnCount)
+deactivate transactionService
+
+alt poCount > 0 or soCount > 0 or returnCount > 0
+    controller -> controller: buildErrorForActiveTransactions()
+    controller --> actor: showError("Tidak dapat dinonaktifkan, masih ada transaksi aktif")
+    deactivate controller
+else no active transactions
+    controller --> actor: showConfirmationDialog()
+    deactivate controller
+
+    actor -> controller: confirmDeactivation(productId)
+    activate controller
+
+    controller -> productService: deactivateProduct(productId, reason)
+    activate productService
+    productService -> db: updateProductStatus(productId, "Nonaktif", reason)
+    activate db
+    db --> productService: statusUpdated
+    deactivate db
+    productService -> db: logDeactivationHistory(productId, reason, actorId)
+    activate db
+    db --> productService: logSaved
+    deactivate db
+    productService --> controller: deactivationCompleted
+    deactivate productService
+
+    controller --> actor: showSuccessNotification("Produk berhasil dinonaktifkan")
+    deactivate controller
+
+    actor -> controller: closeDeactivationForm()
+    note right: Use case ends
+end
+
+@enduml

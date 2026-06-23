@@ -1,0 +1,95 @@
+@startuml
+title Sequence Diagram - QC Barang Masuk (Alternative Flow: Item Failed → Quarantine)
+
+actor "qcStaff: StaffQC" as qc
+
+participant ":QCCheckController" as controller
+participant ":InspectionService" as inspectionService
+participant ":QuarantineService" as quarantineService
+participant ":StockService" as stockService
+participant ":Database" as db
+
+'== Item Inspection with "Tidak Lolos" ==
+activate qc
+qc -> controller: submitInspectionResult(itemId, "Tidak Lolos", initialNotes)
+activate controller
+
+controller -> inspectionService: validateItem(itemId, "Tidak Lolos", notes)
+activate inspectionService
+
+inspectionService --> controller: requestQuarantineReason()
+deactivate inspectionService
+
+controller --> qc: showQuarantineForm()
+deactivate controller
+
+'== Extend: Karantina Barang ==
+qc -> controller: submitQuarantineDetails(itemId, reason, photoUrl)
+activate controller
+
+controller -> quarantineService: quarantineItem(itemId, reason, photoUrl)
+activate quarantineService
+
+quarantineService -> db: saveQuarantineRecord(itemId, reason, photoUrl)
+activate db
+db --> quarantineService: recordSaved
+deactivate db
+
+quarantineService -> stockService: moveStockToQuarantine(itemId)
+activate stockService
+
+stockService -> db: updateStockLocation(itemId, "VirtualQuarantine")
+activate db
+db --> stockService: locationUpdated
+deactivate db
+
+stockService -> db: excludeFromAvailableStock(itemId)
+activate db
+db --> stockService: exclusionDone
+deactivate db
+
+stockService --> quarantineService: stockMoved
+deactivate stockService
+
+quarantineService --> controller: quarantineCompleted
+deactivate quarantineService
+
+controller --> qc: showItemProcessed()
+deactivate controller
+
+'== After all items processed, finalize ==
+note right: If there are mixed results (some pass, some fail), \nthe system will handle both.
+
+qc -> controller: finalizeInspection(docId)
+activate controller
+
+controller -> inspectionService: completeInspectionWithMixedResults(docId)
+activate inspectionService
+
+inspectionService -> db: getAllInspectionResults(docId)
+activate db
+db --> inspectionService: itemResults (status)
+deactivate db
+
+inspectionService -> stockService: updatePassedItemsToReadyForPutaway(docId)
+activate stockService
+stockService -> db: updateStatusForPassedItems(docId, "ReadyForPutaway")
+activate db
+db --> stockService: updated
+deactivate db
+stockService --> inspectionService: done
+deactivate stockService
+
+' Failed items already in quarantine, no further action
+inspectionService -> db: setDocumentStatus(docId, "Completed")
+activate db
+db --> inspectionService: docCompleted
+deactivate db
+
+inspectionService --> controller: inspectionFinalized
+deactivate inspectionService
+
+controller --> qc: showCompletionMessage()
+deactivate controller
+
+@enduml

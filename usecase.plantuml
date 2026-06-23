@@ -1,0 +1,97 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Staff Gudang" as staff
+actor "Admin Gudang" as admin
+actor "Manajer" as manager
+
+rectangle "Sistem Informasi Aset Gudang" {
+    ' Use Cases - Kolom Kiri & Tengah (Dominan Staff)
+    usecase "Menerima\nBarang Masuk" as UC_TerimaBarang
+    usecase "Verifikasi\nPurchase Order" as UC_VerifikasiPO
+    usecase "Input Batch\nNumber & Expiry\nDate" as UC_InputBatch
+    
+    usecase "Melakukan\nPutaway Barang" as UC_Putaway
+    usecase "Membuat\nLaporan Putaway\nBarang" as UC_LapPutaway
+    
+    usecase "Melakukan\nQuality Control\nBarang Masuk" as UC_QC
+    usecase "Memvalidasi\nBarang" as UC_ValidasiBarang
+    usecase "Mengkarantina\nBarang" as UC_Karantina
+    
+    usecase "Memproses\nBarang Retur Dari\nPelanggan" as UC_Retur
+    usecase "Mengonfirmasi\nPengiriman\nBarang" as UC_KonfirmKirim
+    
+    usecase "Menerima Sales\nOrder Barang" as UC_TerimaSO
+    usecase "Mengecek Stok\nBarang" as UC_CekStok
+    usecase "Memproses\nOrder Barang\nKeluar" as UC_ProsesKeluar
+    
+    usecase "Mengelola Data\nProduk" as UC_KelolaProduk
+    
+    usecase "Melakukan\nStock Opname\nBarang" as UC_StockOpname
+    usecase "Menyelesaikan\nSelisih Stok\nBarang" as UC_SelisihStok
+    
+    usecase "Membuat\nTransfer Order\nAntar Gudang" as UC_TransferOrder
+    usecase "Ekspor Laporan\nMenjadi PDF" as UC_EksporPDF_TO
+
+    ' Use Cases - Kolom Kanan (Dominan Admin & Manajer)
+    usecase "Melakukan\nPengadaan\nBarang" as UC_Pengadaan
+    usecase "Mengelola Hak\nAkses" as UC_HakAkses
+    usecase "Mengelola\nPengguna" as UC_Pengguna
+    usecase "Mengelola Data\nCustomer" as UC_Customer
+    usecase "Mengelola Data\nSupplier" as UC_Supplier
+    usecase "Kelola Data Rak" as UC_Rak
+    
+    usecase "Ekspor Laporan\nMenjadi PDF" as UC_EksporPDF_Lap
+    usecase "Melihat\nLaporan\nOperasional\nGudang" as UC_LapOps
+    usecase "Melihat Laporan\nEksekutif" as UC_LapEksekutif
+    usecase "Perbandingan\nPerforma Antar\nPeriode" as UC_Perbandingan
+}
+
+' --- Hubungan Include & Extend ---
+UC_TerimaBarang .> UC_VerifikasiPO : <<include>>
+UC_InputBatch .> UC_TerimaBarang : <<extend>>
+
+UC_Putaway .> UC_LapPutaway : <<include>>
+
+UC_QC .> UC_ValidasiBarang : <<include>>
+UC_Karantina .> UC_QC : <<extend>>
+
+UC_TerimaSO .> UC_CekStok : <<include>>
+UC_TerimaSO .> UC_ProsesKeluar : <<include>>
+
+UC_SelisihStok .> UC_StockOpname : <<extend>>
+UC_EksporPDF_TO .> UC_TransferOrder : <<extend>>
+
+UC_EksporPDF_Lap .> UC_Pengadaan : <<extend>>
+UC_EksporPDF_Lap .> UC_LapOps : <<extend>>
+UC_Perbandingan .> UC_LapEksekutif : <<extend>>
+
+
+' --- Hubungan Aktor ke Use Case ---
+
+' Hubungan Staff Gudang
+staff --> UC_TerimaBarang
+staff --> UC_Putaway
+staff --> UC_QC
+staff --> UC_Retur
+staff --> UC_KonfirmKirim
+staff --> UC_TerimaSO
+staff --> UC_KelolaProduk
+staff --> UC_StockOpname
+staff --> UC_TransferOrder
+
+' Hubungan Admin Gudang
+admin --> UC_Pengadaan
+admin --> UC_HakAkses
+admin --> UC_Pengguna
+admin --> UC_Customer
+admin --> UC_Supplier
+admin --> UC_Rak
+admin --> UC_LapOps
+
+' Hubungan Manajer
+manager --> UC_LapOps
+manager --> UC_LapEksekutif
+
+@endum

@@ -1,0 +1,105 @@
+@startuml
+title Sequence Diagram - Mengonfirmasi Pengiriman Barang (Normal Flow: All Items Accepted)
+
+actor "staff: StaffGudang" as staff
+
+participant ":ShipmentController" as controller
+participant ":ShipmentService" as shipmentService
+participant ":OrderService" as orderService
+participant ":PODService" as podService
+participant ":Database" as db
+
+== Step 1-2: Open Menu & Enter Reference ==
+staff -> controller: openShipmentConfirmationMenu()
+activate controller
+
+controller -> shipmentService: fetchInTransitShipments()
+activate shipmentService
+shipmentService -> db: findShipmentsByStatus("In Transit")
+activate db
+db --> shipmentService: shipmentList
+deactivate db
+shipmentService --> controller: inTransitList
+deactivate shipmentService
+
+controller --> staff: displayShipmentSearchForm()
+deactivate controller
+
+staff -> controller: enterDeliveryReference(docNumber)
+activate controller
+
+controller -> shipmentService: findShipmentByRefNumber(docNumber)
+activate shipmentService
+shipmentService -> db: searchShipmentByRef(docNumber)
+activate db
+db --> shipmentService: shipmentData (or null)
+deactivate db
+
+alt shipment found
+    shipmentService --> controller: shipmentDetail
+else not found
+    shipmentService --> controller: notFound
+    note right: handled in exception flow
+end
+deactivate shipmentService
+
+controller --> staff: displayShipmentDetail()
+deactivate controller
+
+== Step 3-4: Verify POD ==
+staff -> controller: verifyPOD(shipmentId, podDocumentData)
+activate controller
+
+controller -> podService: validatePOD(shipmentId, podDocumentData)
+activate podService
+podService -> db: getExpectedPODDetails(shipmentId)
+activate db
+db --> podService: expectedPOD
+deactivate db
+podService --> controller: podValid
+deactivate podService
+
+controller --> staff: showPODVerificationSuccess()
+deactivate controller
+
+== Step 5-6: Enter Acceptance Details & Confirm ==
+staff -> controller: enterAcceptanceDetails(shipmentId, receiverName, receivedTime, notes)
+activate controller
+
+controller -> podService: savePODDetails(shipmentId, receiverName, receivedTime, notes)
+activate podService
+podService -> db: insertPODRecord(shipmentId, receiverName, receivedTime, notes)
+activate db
+db --> podService: podId
+deactivate db
+podService --> controller: podSaved
+deactivate podService
+
+controller -> shipmentService: confirmShipmentDelivery(shipmentId, acceptanceMapAllAccepted)
+activate shipmentService
+
+shipmentService -> db: updateShipmentStatus(shipmentId, "Delivered")
+activate db
+db --> shipmentService: statusUpdated
+deactivate db
+
+shipmentService -> orderService: updateOrderStatusByShipment(shipmentId, "Completed")
+activate orderService
+orderService -> db: findOrderByShipment(shipmentId)
+activate db
+db --> orderService: orderId
+deactivate db
+orderService -> db: updateOrderStatus(orderId, "Completed")
+activate db
+db --> orderService: orderUpdated
+deactivate db
+orderService --> shipmentService: orderClosed
+deactivate orderService
+
+shipmentService --> controller: confirmationDone
+deactivate shipmentService
+
+controller --> staff: showSuccessMessage("Pengiriman Selesai")
+deactivate controller
+
+@enduml

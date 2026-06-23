@@ -1,0 +1,95 @@
+@startuml
+title Sequence Diagram - Mengubah Data Produk
+
+actor "aktor: AdminGudang" as actor
+
+participant ":ProductController" as controller
+participant ":ProductService" as productService
+participant ":ValidationService" as validationService
+participant ":Database" as db
+
+actor -> controller: openProductList()
+activate controller
+
+controller -> productService: fetchAllProducts()
+activate productService
+productService -> db: findAllProducts()
+activate db
+db --> productService: productList
+deactivate db
+productService --> controller: productList
+deactivate productService
+
+controller --> actor: displayProductList()
+deactivate controller
+
+actor -> controller: selectProduct(productId)
+activate controller
+
+controller -> productService: getProductDetail(productId)
+activate productService
+productService -> db: findProductById(productId)
+activate db
+db --> productService: productDetail
+deactivate db
+productService --> controller: productDetail
+deactivate productService
+
+controller --> actor: displayProductDetail()
+deactivate controller
+
+actor -> controller: openEditProduct(productId)
+activate controller
+
+controller -> productService: getProductForEdit(productId)
+activate productService
+productService -> db: findProductWithSettings(productId)
+activate db
+db --> productService: editFormData
+deactivate db
+productService --> controller: editFormData
+deactivate productService
+
+controller --> actor: displayEditForm(editFormData)
+deactivate controller
+
+actor -> controller: submitProductChanges(productId, updatedData)
+activate controller
+
+controller -> validationService: validateProductUpdate(productId, updatedData)
+activate validationService
+
+validationService -> db: checkSkuUniquenessForUpdate(productId, updatedData.sku)
+activate db
+db --> validationService: isSkuUnique
+deactivate db
+
+validationService -> validationService: validateRequiredFields(updatedData)
+validationService --> controller: validationResult
+deactivate validationService
+
+alt validationResult.isValid == false
+    controller --> actor: showValidationError(validationResult.errors)
+    deactivate controller
+else validationResult.isValid == true
+    controller -> productService: updateProduct(productId, updatedData)
+    activate productService
+    productService -> db: updateProductRecord(productId, updatedData)
+    activate db
+    db --> productService: recordUpdated
+    deactivate db
+    productService -> db: updateBatchExpirySettings(productId, updatedData.batchSettings)
+    activate db
+    db --> productService: settingsUpdated
+    deactivate db
+    productService --> controller: productUpdated(updatedDetail)
+    deactivate productService
+
+    controller --> actor: showSuccessNotification(updatedDetail)
+    deactivate controller
+
+    actor -> controller: closeEditForm()
+    note right: Use case ends
+end
+
+@enduml

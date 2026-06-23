@@ -1,0 +1,84 @@
+@startuml
+title Sequence Diagram - Stock Opname (Exception Flow: Physical Item Not Registered → Quarantine)
+
+actor "staff: StaffGudang" as staff
+
+participant ":StockOpnameController" as controller
+participant ":StockOpnameService" as opnameService
+participant ":StockService" as stockService
+participant ":Database" as db
+
+== Steps until item validation fails ==
+staff -> controller: openStockOpnameMenu()
+activate controller
+activate staff
+controller -> opnameService: fetchAssignedLocations(staffId)
+activate opnameService
+opnameService -> db: findOpnameTasksByStaff(staffId)
+activate db
+db --> opnameService: locationList
+deactivate db
+opnameService --> controller: assignedLocations
+deactivate opnameService
+controller --> staff: displayLocationsForCount()
+deactivate controller
+
+staff -> controller: selectLocation(locationId)
+activate controller
+controller -> opnameService: getLocationDetail(locationId)
+activate opnameService
+opnameService -> db: findLocationAndExpectedStock(locationId)
+activate db
+db --> opnameService: locationDetail
+deactivate db
+opnameService --> controller: locationDetail
+deactivate opnameService
+controller --> staff: displayExpectedItems()
+deactivate controller
+
+staff -> controller: enterPhysicalCount(locationId, physicalQuantities)
+activate controller
+
+controller -> opnameService: validateItemsExist(locationId, physicalQuantities)
+activate opnameService
+opnameService -> db: getRegisteredItems(locationId)
+activate db
+db --> opnameService: registeredItems
+deactivate db
+
+alt itemId not in registeredItems
+    opnameService --> controller: itemNotFound(itemId, physicalQty)
+    deactivate opnameService
+
+    == Create mismatch report & quarantine ==
+    controller -> opnameService: createMismatchReport(locationId, itemId, physicalQty, "Barang tidak terdaftar")
+    activate opnameService
+    opnameService -> db: insertMismatchReport(locationId, itemId, physicalQty, "Barang tidak terdaftar")
+    activate db
+    db --> opnameService: reportId
+    deactivate db
+    opnameService --> controller: reportCreated
+    deactivate opnameService
+
+    controller -> stockService: quarantineUnknownItem(locationId, itemId, physicalQty)
+    activate stockService
+    stockService -> db: moveItemToQuarantine(locationId, itemId, physicalQty)
+    activate db
+    db --> stockService: moved
+    deactivate db
+    stockService -> db: excludeFromAvailableStock(itemId, physicalQty)
+    activate db
+    db --> stockService: excluded
+    deactivate db
+    stockService --> controller: quarantined
+    deactivate stockService
+
+    controller --> staff: showWarning("Barang tidak terdaftar, telah dikarantina")
+    deactivate controller
+    deactivate staff
+
+else (should not happen in this flow)
+    ' ignored
+end
+
+@enduml

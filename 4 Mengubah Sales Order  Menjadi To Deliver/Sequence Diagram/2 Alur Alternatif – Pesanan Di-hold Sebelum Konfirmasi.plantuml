@@ -1,0 +1,61 @@
+@startuml
+title Sequence Diagram - Menerima Sales Order (Alternative: Order Put On Hold)
+
+actor "staff: StaffGudang" as staff
+actor "external: ExternalSystem" as ext
+
+participant ":SalesOrderController" as controller
+participant ":SalesOrderService" as soService
+participant ":AllocationService" as allocService
+participant ":Database" as db
+
+'== Hold signal arrives before confirmation ==
+
+ext -> soService: receiveHoldSignal(orderId, reason)
+activate soService
+
+soService -> db: getOrderStatus(orderId)
+activate db
+db --> soService: currentStatus
+deactivate db
+
+alt status == "Menunggu Diproses"
+    soService -> db: updateOrderStatus(orderId, "On Hold", reason)
+    activate db
+    db --> soService: statusUpdated
+    deactivate db
+    
+    soService -> allocService: releaseSoftAllocation(orderId)
+    activate allocService
+    allocService -> db: deleteSoftAllocByOrder(orderId)
+    activate db
+    db --> allocService: deleted
+    deactivate db
+    allocService --> soService: released
+    deactivate allocService
+    
+    soService --> ext: holdProcessed
+else
+    soService --> ext: holdIgnored(statusNotApplicable)
+end
+deactivate soService
+
+'== Staff opens order and sees hold ==
+staff -> controller: openOrderDetail(orderId)
+activate controller
+
+controller -> soService: getOrderDetail(orderId)
+activate soService
+soService -> db: findOrderById(orderId)
+activate db
+db --> soService: orderDetail (status="On Hold")
+deactivate db
+soService --> controller: orderDetailWithHold
+deactivate soService
+
+controller --> staff: displayOrderWithHoldMessage(reason)
+deactivate controller
+
+note right of staff: "Konfirmasi Pesanan" button is disabled
+
+@enduml

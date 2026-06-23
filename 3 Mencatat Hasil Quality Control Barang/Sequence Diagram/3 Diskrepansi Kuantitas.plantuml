@@ -1,0 +1,58 @@
+@startuml
+title Sequence Diagram - QC Barang Masuk (Exception Flow: Quantity Discrepancy)
+
+actor "qcStaff: StaffQC" as qc
+
+participant ":QCCheckController" as controller
+participant ":InspectionService" as inspectionService
+participant ":DiscrepancyService" as discrepancyService
+participant ":NotificationService" as notifService
+participant ":Database" as db
+
+activate qc
+== During inspection, actor notices quantity mismatch ==
+qc -> controller: reportDiscrepancy(docId, actualQty, description)
+activate controller
+
+controller -> inspectionService: validateDiscrepancy(docId, actualQty)
+activate inspectionService
+
+inspectionService -> db: getExpectedQuantity(docId)
+activate db
+db --> inspectionService: expectedQty
+deactivate db
+
+inspectionService --> controller: discrepancyConfirmed
+deactivate inspectionService
+
+controller -> discrepancyService: createDiscrepancyReport(docId, actualQty, expectedQty, description)
+activate discrepancyService
+
+discrepancyService -> db: saveDiscrepancyRecord(docId, actualQty, expectedQty, description)
+activate db
+db --> discrepancyService: recordId
+deactivate db
+
+discrepancyService -> db: setDocumentStatus(docId, "Quantity Mismatch - Pending Investigation")
+activate db
+db --> discrepancyService: statusChanged
+deactivate db
+
+discrepancyService --> controller: reportCreated
+deactivate discrepancyService
+
+controller -> notifService: sendNotification("AdminGudang", "Discrepancy needs investigation", docId)
+activate notifService
+
+notifService -> db: logNotification(adminId, message)
+activate db
+db --> notifService: logged
+deactivate db
+
+notifService --> controller: notificationSent
+deactivate notifService
+
+controller --> qc: showDiscrepancyReportedMessage("Inspection locked")
+deactivate controller
+
+@enduml

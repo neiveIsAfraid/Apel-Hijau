@@ -1,0 +1,74 @@
+@startuml
+title Sequence Diagram - Mengonfirmasi Pengiriman Barang (Alternative: Partial Rejection → Partially Delivered + Return Draft)
+
+actor "staff: StaffGudang" as staff
+
+participant ":ShipmentController" as controller
+participant ":ShipmentService" as shipmentService
+participant ":OrderService" as orderService
+participant ":ReturnService" as returnService
+participant ":Database" as db
+
+== Steps 1-4 same as normal flow (search, verify POD) ==
+staff -> controller: openShipmentConfirmationMenu()
+activate controller
+controller -> shipmentService: fetchInTransitShipments()
+activate shipmentService
+shipmentService -> db: findShipmentsByStatus("In Transit")
+activate db
+db --> shipmentService: shipmentList
+deactivate db
+shipmentService --> controller: inTransitList
+deactivate controller
+' ... abbreviated for brevity, assume shipment found and POD verified
+
+staff -> controller: enterPartialAcceptance(shipmentId, acceptedQtyMap, rejectedQtyMap, rejectionReason)
+activate controller
+
+controller -> podService: savePODWithRejection(shipmentId, acceptedQtyMap, rejectedQtyMap, rejectionReason)
+activate podService
+podService -> db: insertPODRecordWithRejection(shipmentId, acceptedQtyMap, rejectedQtyMap, rejectionReason)
+activate db
+db --> podService: podId
+deactivate db
+podService --> controller: podSaved
+deactivate podService
+
+controller -> shipmentService: confirmPartialDelivery(shipmentId, acceptedQtyMap, rejectedQtyMap)
+activate shipmentService
+
+shipmentService -> db: updateShipmentStatus(shipmentId, "Partially Delivered")
+activate db
+db --> shipmentService: statusUpdated
+deactivate db
+
+shipmentService -> orderService: updateOrderStatusByShipment(shipmentId, "Partially Delivered")
+activate orderService
+orderService -> db: findOrderByShipment(shipmentId)
+activate db
+db --> orderService: orderId
+deactivate db
+orderService -> db: updateOrderStatus(orderId, "Partially Delivered")
+activate db
+db --> orderService: orderUpdated
+deactivate db
+orderService --> shipmentService: orderUpdated
+deactivate orderService
+
+' Auto-create return draft for rejected items
+shipmentService -> returnService: createReturnDraftFromRejection(shipmentId, rejectedQtyMap, rejectionReason)
+activate returnService
+returnService -> db: insertReturnDraft(shipmentId, rejectedQtyMap, rejectionReason, status="Menunggu Persetujuan")
+activate db
+db --> returnService: returnDraftId
+deactivate db
+returnService --> shipmentService: returnDraftCreated
+deactivate returnService
+
+shipmentService --> controller: partialConfirmationDone
+deactivate shipmentService
+
+controller --> staff: showPartialDeliveryMessage(returnDraftId)
+deactivate controller
+
+@enduml

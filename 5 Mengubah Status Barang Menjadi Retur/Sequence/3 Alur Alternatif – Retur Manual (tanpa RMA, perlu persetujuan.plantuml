@@ -1,0 +1,72 @@
+@startuml
+title Sequence Diagram - Memproses Retur Barang (Alternative: Manual Return without RMA)
+
+actor "staff: StaffGudang" as staff
+
+participant ":ReturnController" as controller
+participant ":ReturnService" as returnService
+participant ":SalesOrderService" as soService
+participant ":ApprovalService" as approvalService
+participant ":Database" as db
+
+== Staff selects manual return option ==
+staff -> controller: openManualReturnMenu()
+activate staff
+activate controller
+
+controller -> returnService: initManualReturn()
+activate returnService
+returnService --> controller: manualFormReady
+deactivate returnService
+
+controller --> staff: displayManualReturnForm()
+deactivate controller
+
+staff -> controller: searchSalesOrder(customerNameOrResi)
+activate controller
+
+controller -> soService: searchSalesOrderByKeyword(keyword)
+activate soService
+soService -> db: findSalesOrdersByCustomerOrResi(keyword)
+activate db
+db --> soService: soList
+deactivate db
+soService --> controller: searchResults
+deactivate soService
+
+controller --> staff: displaySalesOrderList()
+deactivate controller
+
+staff -> controller: selectSalesOrder(soId)
+activate controller
+
+controller -> soService: getReturnableItems(soId)
+activate soService
+soService -> db: findDeliveredItems(soId)
+activate db
+db --> soService: deliveredItems
+deactivate db
+soService --> controller: returnableItems
+deactivate soService
+
+controller --> staff: displayReturnableItemsForm()
+deactivate controller
+
+staff -> controller: submitManualReturn(soId, itemQtyMap, reason)
+activate controller
+
+controller -> returnService: createDraftRMA(soId, itemQtyMap, reason)
+activate returnService
+returnService -> db: insertRMA(soId, itemQtyMap, reason, status="Menunggu Persetujuan")
+activate db
+db --> returnService: rmaId
+deactivate db
+returnService --> controller: draftCreated(rmaId)
+deactivate returnService
+
+controller --> staff: showApprovalRequiredMessage()
+deactivate controller
+
+note right of staff: Use case ends here. Approval handled separately.
+
+@enduml

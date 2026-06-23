@@ -1,0 +1,66 @@
+@startuml
+title Sequence Diagram - Menambah Data Produk
+
+actor "aktor: AdminGudang" as actor
+
+participant ":ProductController" as controller
+participant ":ProductService" as productService
+participant ":ValidationService" as validationService
+participant ":Database" as db
+
+actor -> controller: openAddProductMenu()
+activate controller
+
+controller -> productService: initAddProductForm()
+activate productService
+productService --> controller: emptyForm
+deactivate productService
+
+controller --> actor: displayAddProductForm()
+deactivate controller
+
+actor -> controller: submitProductData(productData)
+activate controller
+
+controller -> validationService: validateProductInput(productData)
+activate validationService
+
+validationService -> db: checkSkuUniqueness(productData.sku)
+activate db
+db --> validationService: isSkuUnique
+deactivate db
+
+validationService -> db: checkCategoryExists(productData.categoryId)
+activate db
+db --> validationService: categoryValid
+deactivate db
+
+validationService -> validationService: validateRequiredFields(productData)
+validationService --> controller: validationResult
+deactivate validationService
+
+alt validationResult.isValid == false
+    controller --> actor: showValidationError(validationResult.errors)
+    deactivate controller
+else validationResult.isValid == true
+    controller -> productService: saveNewProduct(productData)
+    activate productService
+    productService -> db: insertProduct(productData, status="Aktif")
+    activate db
+    db --> productService: productId
+    deactivate db
+    productService -> db: saveBatchExpirySettings(productId, productData.batchSettings)
+    activate db
+    db --> productService: settingsSaved
+    deactivate db
+    productService --> controller: productSaved(productDetail)
+    deactivate productService
+
+    controller --> actor: showSuccessNotification(productDetail)
+    deactivate controller
+
+    actor -> controller: closeProductForm()
+    note right: Use case ends
+end
+
+@enduml

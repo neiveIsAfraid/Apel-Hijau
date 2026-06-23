@@ -1,0 +1,132 @@
+sequenceDiagram
+    %% Title: Sequence Diagram - Proses QC Barang Masuk
+    
+    actor qc as qcStaff: StaffQC
+    participant controller as :QCCheckController
+    participant inspection as :InspectionService
+    participant stock as :StockService
+    participant quarantine as :QuarantineService
+    participant discrepancy as :DiscrepancyService
+    participant notif as :NotificationService
+    participant db as :Database
+
+    %% ============================================
+    %% BAGIAN AWAL (Aman menggunakan shorthand +/-)
+    %% ============================================
+    qc->>+controller: openQCMenu()
+    controller->>+inspection: fetchPendingQCDocuments()
+    inspection->>+db: findPending()
+    db-->>-inspection: docList
+    inspection-->>-controller: pendingDocs
+    controller-->>-qc: displayPendingDocuments()
+
+    qc->>+controller: selectDocument(docId)
+    controller->>+inspection: getDocumentDetail(docId)
+    inspection->>+db: findDoc(docId)
+    db-->>-inspection: docData
+    inspection-->>-controller: docDetail
+    controller-->>-qc: showChecklistForm()
+
+    %% ============================================
+    %% LOOP PER ITEM
+    %% ============================================
+    loop for each item
+        qc->>controller: submitInspectionResult(itemId, result, notes)
+        activate controller
+
+        alt result == "Lolos"
+            controller->>+inspection: saveResult(itemId, "Lolos", notes)
+            inspection->>+db: saveInspection(itemId, "Lolos")
+            db-->>-inspection: success
+            inspection-->>-controller: saved
+            
+            controller-->>qc: itemProcessed()
+
+        else result == "Tidak Lolos"
+            controller->>+inspection: saveResult(itemId, "Tidak Lolos", notes)
+            inspection->>+db: saveInspection(itemId, "Tidak Lolos")
+            db-->>-inspection: success
+            inspection-->>-controller: saved
+            
+            controller-->>qc: requestQuarantineReason()
+
+            qc->>controller: submitQuarantine(itemId, reason, photo)
+            
+            controller->>+quarantine: quarantineItem(itemId, reason, photo)
+            quarantine->>+db: saveQuarantineRecord(itemId, reason)
+            db-->>-quarantine: recordSaved
+            
+            quarantine->>+stock: moveToQuarantine(itemId)
+            stock->>+db: updateStockLocation(itemId, "Quarantine")
+            db-->>-stock: locationUpdated
+            stock-->>-quarantine: moved
+            quarantine-->>-controller: quarantineDone
+            
+            controller-->>qc: itemQuarantined()
+
+        else result == "Discrepancy"
+            controller->>+inspection: validateDiscrepancy(itemId, actualQty)
+            inspection->>+db: getExpectedQty(itemId)
+            db-->>-inspection: expectedQty
+            inspection-->>-controller: discrepancyConfirmed
+
+            controller->>+discrepancy: createReport(itemId, actualQty, expectedQty, notes)
+            discrepancy->>+db: saveDiscrepancy(itemId, actualQty, expected)
+            db-->>-discrepancy: reportId
+            discrepancy->>+db: setDocStatus(docId, "Pending Investigation")
+            db-->>-discrepancy: statusUpdated
+            discrepancy-->>-controller: reportCreated
+
+            controller->>+notif: notifyAdmin(docId)
+            notif->>+db: logNotification(adminId, message)
+            db-->>-notif: logged
+            notif-->>-controller: notified
+
+            controller-->>qc: showDiscrepancyReported()
+            Note right of controller: Proses dihentikan. Dokumen status "Pending Investigation"
+        end
+        
+        %% Penonaktifan Controller dikunci di luar blok alt
+        deactivate controller
+    end
+
+    %% ============================================
+    %% FINALISASI
+    %% ============================================
+    qc->>controller: finalizeInspection(docId)
+    activate controller
+    
+    controller->>inspection: completeInspection(docId)
+    activate inspection
+    
+    inspection->>+db: getAllResults(docId)
+    db-->>-inspection: allResults
+
+    alt all items passed
+        inspection->>+stock: updateStockStatus(docId, "ReadyForPutaway")
+        stock->>+db: changeStatus(docId, "ReadyForPutaway")
+        db-->>-stock: updated
+        stock-->>-inspection: done
+
+        inspection->>+db: setDocStatus(docId, "Completed")
+        db-->>-inspection: docCompleted
+
+        inspection-->>controller: inspectionFinalized
+        controller-->>qc: showSuccessMessage("Semua lolos")
+
+    else some items failed (mixed)
+        inspection->>+stock: updatePassedItems(docId)
+        stock->>+db: updatePassedStatus(docId, "ReadyForPutaway")
+        db-->>-stock: updated
+        stock-->>-inspection: done
+
+        inspection->>+db: setDocStatus(docId, "Completed (Mixed)")
+        db-->>-inspection: docCompleted
+
+        inspection-->>controller: inspectionFinalized
+        controller-->>qc: showSuccessMessage("Lolos: siap putaway, Gagal: di karantina")
+    end
+    
+    %% Penonaktifan dikunci dengan aman di bagian paling bawah
+    deactivate inspection
+    deactivate controller

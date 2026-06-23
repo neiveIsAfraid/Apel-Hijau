@@ -1,0 +1,68 @@
+@startuml
+title Diagram Gabungan: Alur Normal & Eksepsi - Mengubah Data Supplier (UC-40)
+
+actor "Admin: AdminGudang" as Admin
+participant ":SupplierController" as Controller
+participant ":SupplierService" as Service
+participant ":SupplierRepository" as Repository
+
+activate Admin
+
+' 1. Buka menu supplier
+Admin -> Controller: openSupplierMenu()
+activate Controller
+Controller --> Admin: displaySupplierList()
+deactivate Controller
+
+' 2. Pilih supplier dari daftar dan tekan tombol Edit
+Admin -> Controller: selectAndEditSupplier(supplierId)
+activate Controller
+
+Controller -> Service: getSupplierById(supplierId)
+activate Service
+
+Service -> Repository: findSupplier(supplierId)
+activate Repository
+Repository --> Service: supplierData
+deactivate Repository
+
+Service --> Controller: supplierData
+deactivate Service
+
+Controller --> Admin: displayEditForm(supplierData)
+deactivate Controller
+
+' 3. Aktor mengubah data dan menekan tombol Simpan
+Admin -> Controller: updateSupplier(supplierDTO)
+activate Controller
+
+Controller -> Service: processUpdate(supplierDTO)
+activate Service
+
+' --- Validasi data yang diubah ---
+Service -> Service: validateSupplierData(supplierDTO)
+Service --> Service: validationResult
+
+alt Validasi Gagal (Eksepsi: Nama Kosong / Format Kontak Invalid)
+    Service --> Controller: errorResponse("Nama supplier tidak boleh kosong / Format kontak tidak valid")
+    deactivate Service
+
+    Controller --> Admin: showError(errorResponse)
+    deactivate Controller
+
+else Validasi Berhasil (Alur Normal)
+    ' --- Simpan perubahan ke database ---
+    Service -> Repository: updateSupplier(supplierDTO)
+    activate Repository
+    Repository --> Service: updatedSupplier
+    deactivate Repository
+
+    Service --> Controller: successResponse(updatedSupplier)
+    deactivate Service
+
+    Controller --> Admin: showSuccessAndCloseEditForm(updatedSupplier)
+    deactivate Controller
+end
+
+deactivate Admin
+@enduml

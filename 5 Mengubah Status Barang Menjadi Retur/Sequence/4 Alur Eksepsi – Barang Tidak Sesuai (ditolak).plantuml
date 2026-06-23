@@ -1,0 +1,44 @@
+@startuml
+title Sequence Diagram - Memproses Retur Barang (Exception: Item Not Match → Reject)
+
+actor "staff: StaffGudang" as staff
+
+participant ":ReturnController" as controller
+participant ":ReturnService" as returnService
+participant ":Database" as db
+
+== During matching step, staff finds item not in document ==
+staff -> controller: rejectReturn(receiptId, reason)
+activate staff
+activate controller
+
+controller -> returnService: rejectMismatchedReturn(receiptId, reason)
+activate returnService
+
+returnService -> db: getReturnReceipt(receiptId)
+activate db
+db --> returnService: receiptData
+deactivate db
+
+returnService -> db: updateReturnDocumentStatus(receiptId, "Rejected - Barang Tidak Sesuai")
+activate db
+db --> returnService: statusUpdated
+deactivate db
+
+returnService -> db: saveRejectionReason(receiptId, reason)
+activate db
+db --> returnService: reasonSaved
+deactivate db
+
+returnService -> db: updateReturnItemsStatus(receiptId, "Rejected")
+activate db
+db --> returnService: itemsUpdated
+deactivate db
+
+returnService --> controller: rejectionCompleted
+deactivate returnService
+
+controller --> staff: showRejectionMessage()
+deactivate controller
+
+@enduml

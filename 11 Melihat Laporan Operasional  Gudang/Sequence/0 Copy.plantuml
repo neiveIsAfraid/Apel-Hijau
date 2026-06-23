@@ -1,0 +1,99 @@
+@startuml
+title Sequence Diagram - Melihat Laporan Operasional Gudang
+
+actor "admin: AdminGudang" as admin
+
+participant ":ReportController" as controller
+participant ":ReportService" as reportService
+participant ":QueryProcessor" as queryProcessor
+participant ":Database" as db
+participant ":PDFExporter" as pdfExporter
+
+== Step 1-2: Open Report Menu ==
+admin -> controller: openReportMenu()
+activate controller
+activate admin
+
+controller -> reportService: getAvailableReportTypes()
+activate reportService
+reportService -> db: fetchReportTypeList()
+activate db
+db --> reportService: reportTypes
+deactivate db
+reportService --> controller: reportTypes
+deactivate reportService
+
+controller --> admin: displayReportPage(filters, reportTypes)
+deactivate controller
+
+== Step 3-5: Select Report Type, Set Filters, Generate ==
+admin -> controller: generateReport(reportType, dateRange, warehouseId)
+activate controller
+
+controller -> reportService: validateReportParameters(reportType, dateRange, warehouseId)
+activate reportService
+reportService --> controller: paramsValid
+deactivate reportService
+
+controller -> queryProcessor: buildQuery(reportType, dateRange, warehouseId)
+activate queryProcessor
+queryProcessor --> controller: queryString
+deactivate queryProcessor
+
+controller -> reportService: executeReportQuery(queryString, dateRange)
+activate reportService
+
+reportService -> queryProcessor: processQuery(queryString, dateRange)
+activate queryProcessor
+
+queryProcessor -> db: runQuery(queryString, params)
+activate db
+
+alt timeout or data too large
+    db --> queryProcessor: timeoutError
+    deactivate db
+    queryProcessor --> reportService: queryResult(error="timeout")
+    deactivate queryProcessor
+    reportService --> controller: reportResult(error="timeout")
+    deactivate reportService
+    controller --> admin: showTimeoutError("Data terlalu besar, persempit rentang tanggal")
+    deactivate controller
+
+else data found
+    db --> queryProcessor: resultSet(dataRows)
+    deactivate db
+    queryProcessor --> reportService: queryResult(dataRows, success=true)
+    deactivate queryProcessor
+    
+    alt dataRows.isEmpty()
+        reportService --> controller: reportResult(empty=true)
+        deactivate reportService
+        controller --> admin: showNoDataMessage("Tidak ada data untuk parameter yang dipilih")
+        deactivate controller
+    else dataRows not empty
+        reportService -> reportService: aggregateMetrics(dataRows)
+        reportService --> controller: reportResult(metrics, details, success=true)
+        deactivate reportService
+        
+        controller --> admin: displayReportData(metrics, details)
+        deactivate controller
+
+        == Alternative: Export to PDF ==
+        opt admin requests export
+            admin -> controller: exportToPDF()
+            activate controller
+            
+            controller -> pdfExporter: createPDFReport(metrics, details, reportType, dateRange)
+            activate pdfExporter
+            pdfExporter -> pdfExporter: generatePDFContent()
+            pdfExporter --> controller: pdfFileUrl
+            deactivate pdfExporter
+            
+            controller --> admin: downloadPDF(pdfFileUrl)
+            deactivate controller
+            deactivate admin
+        end
+    end
+end
+
+@enduml

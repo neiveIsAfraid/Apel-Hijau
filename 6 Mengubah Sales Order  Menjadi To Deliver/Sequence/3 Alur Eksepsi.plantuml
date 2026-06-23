@@ -1,0 +1,44 @@
+@startuml
+title Sequence Diagram - Mengonfirmasi Pengiriman Barang (Exception: Delivery Reference Not Found)
+
+actor "staff: StaffGudang" as staff
+
+participant ":ShipmentController" as controller
+participant ":ShipmentService" as shipmentService
+participant ":Database" as db
+
+staff -> controller: openShipmentConfirmationMenu()
+activate controller
+
+controller -> shipmentService: fetchInTransitShipments()
+activate shipmentService
+shipmentService -> db: findShipmentsByStatus("In Transit")
+activate db
+db --> shipmentService: shipmentList
+deactivate db
+shipmentService --> controller: inTransitList
+deactivate shipmentService
+
+controller --> staff: displayShipmentSearchForm()
+deactivate controller
+
+staff -> controller: enterDeliveryReference(invalidDocNumber)
+activate controller
+
+controller -> shipmentService: findShipmentByRefNumber(invalidDocNumber)
+activate shipmentService
+shipmentService -> db: searchShipmentByRef(invalidDocNumber)
+activate db
+db --> shipmentService: null (not found)
+deactivate db
+
+shipmentService --> controller: notFoundResult
+deactivate shipmentService
+
+controller -> controller: buildNotFoundError()
+controller --> staff: showErrorMessage("Data Pengiriman Tidak Ditemukan")
+deactivate controller
+
+note right of staff: Aktor tidak bisa melanjutkan, harus cari ulang.
+
+@enduml

@@ -1,0 +1,138 @@
+@startuml
+title Sequence Diagram - Menerima Sales Order (Normal Flow: Stock Sufficient, No Hold)
+
+actor "staff: StaffGudang" as staff
+
+participant ":SalesOrderController" as controller
+participant ":SalesOrderService" as soService
+participant ":StockService" as stockService
+participant ":AllocationService" as allocService
+participant ":PickingService" as pickingService
+participant ":Database" as db
+
+'== Step 1-2: Open Sales Order List ==
+activate staff
+staff -> controller: openSalesOrderMenu()
+activate controller
+
+controller -> soService: fetchPendingOrders()
+activate soService
+
+soService -> db: findOrdersByStatus("Baru", "Menunggu Diproses")
+activate db
+db --> soService: orderList
+deactivate db
+
+soService --> controller: pendingOrders
+deactivate soService
+
+controller --> staff: displayOrderList()
+deactivate controller
+
+'== Step 3: Select Order ==
+staff -> controller: selectOrder(orderId)
+activate controller
+
+controller -> soService: getOrderDetail(orderId)
+activate soService
+
+soService -> db: findOrderById(orderId)
+activate db
+db --> soService: orderDetail
+deactivate db
+
+soService --> controller: orderDetail
+deactivate soService
+
+controller --> staff: displayOrderDetail()
+deactivate controller
+
+'== Step 4: Check Stock (include) ==
+staff -> controller: verifyOrder(orderId)
+activate controller
+
+controller -> stockService: checkStockAvailability(orderId)
+activate stockService
+
+stockService -> db: getOrderItems(orderId)
+activate db
+db --> stockService: items
+deactivate db
+
+loop for each item
+    stockService -> db: getAvailableStock(itemId, excludeQuarantine)
+    activate db
+    db --> stockService: availableQty
+    deactivate db
+    alt stock >= requested
+        stockService -> allocService: createSoftAllocation(orderId, itemId, requestedQty)
+        activate allocService
+        allocService -> db: insertSoftAlloc(orderId, itemId, requestedQty)
+        activate db
+        db --> allocService: allocId
+        deactivate db
+        allocService --> stockService: softAllocCreated
+        deactivate allocService
+    else
+        stockService --> controller: stockInsufficientFlag
+        note right: Handled in exception flow
+    end
+end
+
+stockService --> controller: stockCheckResult(available=true)
+deactivate stockService
+
+controller --> staff: showStockSufficient(availableQty)
+deactivate controller
+
+'== Step 5-6: Confirm Order (no hold signal) ==
+staff -> controller: confirmOrder(orderId)
+activate controller
+
+controller -> soService: confirmOrder(orderId)
+activate soService
+
+soService -> db: getSoftAllocations(orderId)
+activate db
+db --> soService: softAllocList
+deactivate db
+
+soService -> allocService: convertSoftToHardAllocation(orderId)
+activate allocService
+
+allocService -> db: updateAllocType(orderId, "HARD")
+activate db
+db --> allocService: updated
+deactivate db
+
+allocService -> db: reduceAvailableStock(orderId)
+activate db
+db --> allocService: stockReduced
+deactivate db
+
+allocService --> soService: hardAllocDone
+deactivate allocService
+
+soService -> db: updateOrderStatus(orderId, "Confirmed")
+activate db
+db --> soService: statusUpdated
+deactivate db
+
+soService -> pickingService: generatePickingList(orderId)
+activate pickingService
+
+pickingService -> db: createPickingTask(orderId)
+activate db
+db --> pickingService: pickingId
+deactivate db
+
+pickingService --> soService: pickingListGenerated
+deactivate pickingService
+
+soService --> controller: orderConfirmed
+deactivate soService
+
+controller --> staff: showSuccessNotification()
+deactivate controller
+
+@enduml

@@ -1,0 +1,85 @@
+@startuml
+title Sequence Diagram - Stock Opname (Normal Flow: Physical Count Matches System)
+
+actor "staff: StaffGudang" as staff
+
+participant ":StockOpnameController" as controller
+participant ":StockOpnameService" as opnameService
+participant ":Database" as db
+
+staff -> controller: openStockOpnameMenu()
+activate controller
+
+controller -> opnameService: fetchAssignedLocations(staffId)
+activate opnameService
+opnameService -> db: findOpnameTasksByStaff(staffId)
+activate db
+db --> opnameService: locationList
+deactivate db
+opnameService --> controller: assignedLocations
+deactivate opnameService
+
+controller --> staff: displayLocationsForCount()
+deactivate controller
+
+staff -> controller: selectLocation(locationId)
+activate controller
+
+controller -> opnameService: getLocationDetail(locationId)
+activate opnameService
+opnameService -> db: findLocationAndExpectedStock(locationId)
+activate db
+db --> opnameService: locationDetail
+deactivate db
+opnameService --> controller: locationDetail
+deactivate opnameService
+
+controller --> staff: displayExpectedItems()
+deactivate controller
+
+staff -> controller: enterPhysicalCount(locationId, physicalQuantities)
+activate controller
+
+controller -> opnameService: validateItemsExist(locationId, physicalQuantities)
+activate opnameService
+opnameService -> db: getRegisteredItems(locationId)
+activate db
+db --> opnameService: registeredItems
+deactivate db
+opnameService --> controller: itemsValid
+deactivate opnameService
+
+controller -> opnameService: compareStock(locationId, physicalQuantities)
+activate opnameService
+opnameService -> db: getSystemBalances(locationId)
+activate db
+db --> opnameService: systemQuantities
+deactivate db
+opnameService --> controller: comparisonResult(isMatch=true)
+deactivate opnameService
+
+controller -> opnameService: finalizeMatch(locationId, physicalQuantities)
+activate opnameService
+opnameService -> db: saveCountSheet(locationId, physicalQuantities, status="Matched")
+activate db
+db --> opnameService: sheetId
+deactivate db
+opnameService -> db: updateLastCountDate(locationId)
+activate db
+db --> opnameService: updated
+deactivate db
+opnameService -> db: releaseLocationFreeze(locationId)
+activate db
+db --> opnameService: unfrozen
+deactivate db
+opnameService -> db: updateTaskStatus(locationId, "Completed")
+activate db
+db --> opnameService: taskClosed
+deactivate db
+opnameService --> controller: opnameCompleted
+deactivate opnameService
+
+controller --> staff: showSuccessMessage()
+deactivate controller
+
+@enduml

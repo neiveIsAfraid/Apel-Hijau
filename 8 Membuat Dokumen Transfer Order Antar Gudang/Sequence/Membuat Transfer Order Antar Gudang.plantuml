@@ -1,0 +1,115 @@
+@startuml
+title Sequence Diagram - Membuat Transfer Order Antar Gudang
+
+actor "staff: StaffGudang" as staff
+
+participant ":TransferOrderController" as controller
+participant ":TransferOrderService" as toService
+participant ":StockService" as stockService
+participant ":TransportService" as transportService
+participant ":Database" as db
+
+staff -> controller: createNewTransfer()
+activate controller
+
+controller -> toService: initTransferOrder()
+activate toService
+toService --> controller: transferForm
+deactivate toService
+
+controller --> staff: displayTransferForm()
+deactivate controller
+
+staff -> controller: enterTransferDetails(originWarehouseId, skuQtyMap)
+activate controller
+
+controller -> toService: validateTransferDetails(originWarehouseId, skuQtyMap)
+activate toService
+toService -> db: getStockByWarehouse(originWarehouseId, skuList)
+activate db
+db --> toService: currentStockMap
+deactivate db
+
+alt stock insufficient for any SKU
+    toService --> controller: stockInsufficientError
+    deactivate toService
+    controller --> staff: showError("Stok tidak mencukupi")
+    deactivate controller
+else stock sufficient
+    toService --> controller: stockValid(totalVolumeOrWeight)
+    deactivate toService
+
+    controller -> transportService: checkTruckCapacity(totalVolumeOrWeight)
+    activate transportService
+    transportService -> db: getAvailableTruckCapacity()
+    activate db
+    db --> transportService: maxCapacity
+    deactivate db
+    transportService --> controller: capacityResult(maxCapacity, totalNeeded)
+    deactivate transportService
+
+    alt totalNeeded > maxCapacity
+        ' Kapasitas Truk < Jumlah Barang -> Pecah dokumen dengan 2 jadwal pengiriman
+        controller -> toService: splitTransferIntoShipments(transferData, totalNeeded, maxCapacity)
+        activate toService
+        toService -> db: createSplitTransferOrder(origin, destination, shipment1, shipment2)
+        activate db
+        db --> toService: transferOrderId
+        deactivate db
+        toService -> db: updateStatus(transferOrderId, "ReadyForTransfer")
+        activate db
+        db --> toService: statusUpdated
+        deactivate db
+        toService --> controller: splitTransferCreated(shipmentPlan)
+        deactivate toService
+        controller --> staff: showSplitConfirmation("Dokumen dipecah menjadi 2 jadwal kirim")
+        deactivate controller
+
+    else (totalNeeded <= maxCapacity)
+        ' Kapasitas Truk >= Jumlah Barang (termasuk kondisi =)
+        controller -> toService: createTransferOrder(transferData)
+        activate toService
+        toService -> db: insertTransferOrder(originWarehouseId, skuQtyMap, status="Draft")
+        activate db
+        db --> toService: transferOrderId
+        deactivate db
+
+        ' Validasi kelengkapan form (simulasi)
+        toService -> toService: validateFormCompleteness(transferData)
+        toService -> db: updateTransferOrderStatus(transferOrderId, "Validated")
+        activate db
+        db --> toService: statusUpdated
+        deactivate db
+
+        ' Kurangi stok di gudang asal
+        toService -> stockService: deductStock(originWarehouseId, skuQtyMap)
+        activate stockService
+        loop for each SKU
+            stockService -> db: reduceStock(originWarehouseId, skuId, qty)
+            activate db
+            db --> stockService: stockReduced
+            deactivate db
+        end
+        stockService --> toService: stockDeducted
+        deactivate stockService
+
+        ' Simpan data & ubah status menjadi Siap Untuk Pemindahan
+        toService -> db: updateTransferOrderStatus(transferOrderId, "ReadyForTransfer")
+        activate db
+        db --> toService: statusReady
+        deactivate db
+
+        ' Cetak laporan PDF
+        toService -> db: generateTransferReport(transferOrderId)
+        activate db
+        db --> toService: reportData
+        deactivate db
+        toService --> controller: transferOrderCreated(reportUrl)
+        deactivate toService
+
+        controller --> staff: showSuccessAndPDF(reportUrl)
+        deactivate controller
+    end
+end
+
+@enduml

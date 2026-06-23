@@ -1,0 +1,69 @@
+@startuml
+title Diagram Gabungan: Alur Normal & Eksepsi - Menambah Supplier (UC-39)
+
+actor "Admin: AdminGudang" as Admin
+participant ":SupplierController" as Controller
+participant ":SupplierService" as Service
+participant ":SupplierRepository" as Repository
+
+activate Admin
+
+' 1. Buka menu supplier
+Admin -> Controller: openSupplierMenu()
+activate Controller
+Controller --> Admin: displaySupplierList()
+deactivate Controller
+
+' 2. Tekan tombol tambah
+Admin -> Controller: pressAddSupplier()
+activate Controller
+Controller --> Admin: displaySupplierForm()
+deactivate Controller
+
+' 3. Kirim data supplier
+Admin -> Controller: submitSupplier(supplierDTO)
+activate Controller
+
+Controller -> Service: processSupplier(supplierDTO)
+activate Service
+
+' --- Cek duplikat kode supplier ---
+Service -> Repository: existsBySupplierCode(supplierDTO.code)
+activate Repository
+Repository --> Service: isDuplicate
+deactivate Repository
+
+alt Kode Supplier Duplikat (Eksepsi 1)
+    Service --> Controller: errorResponse("Kode supplier sudah ada")
+    deactivate Service
+    Controller --> Admin: showError(errorResponse)
+    deactivate Controller
+
+else Kode Supplier Unik
+    ' --- Validasi data ---
+    Service -> Service: validateSupplierData(supplierDTO)
+    Service --> Service: validationResult
+
+    alt Nama Kosong / Format Kontak Invalid (Eksepsi 2)
+        Service --> Controller: errorResponse("Nama supplier tidak boleh kosong")
+        deactivate Service
+        Controller --> Admin: showError(errorResponse)
+        deactivate Controller
+
+    else Data Valid (Alur Normal)
+        ' --- Simpan ke database ---
+        Service -> Repository: saveSupplier(supplierDTO)
+        activate Repository
+        Repository --> Service: savedSupplier
+        deactivate Repository
+
+        Service --> Controller: successResponse(savedSupplier)
+        deactivate Service
+
+        Controller --> Admin: showSuccessAndCloseForm(savedSupplier)
+        deactivate Controller
+    end
+end
+
+deactivate Admin
+@enduml

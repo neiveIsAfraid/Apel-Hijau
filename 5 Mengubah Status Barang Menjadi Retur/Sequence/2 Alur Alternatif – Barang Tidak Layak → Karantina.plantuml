@@ -1,0 +1,70 @@
+@startuml
+title Sequence Diagram - Memproses Retur Barang (Alternative: Not Eligible → Quarantine)
+
+actor "staff: StaffGudang" as staff
+
+participant ":ReturnController" as controller
+participant ":InspectionService" as inspectionService
+participant ":QuarantineService" as quarantineService
+participant ":StockService" as stockService
+participant ":Database" as db
+
+== Same initial steps until inspection ==
+staff -> controller: submitEligibility(receiptId, "Tidak Layak", notes)
+activate staff
+activate controller
+
+controller -> inspectionService: inspectReturnGoods(receiptId, "Tidak Layak", notes)
+activate inspectionService
+
+inspectionService -> db: saveInspectionResult(receiptId, "Tidak Layak", notes)
+activate db
+db --> inspectionService: saved
+deactivate db
+
+inspectionService --> controller: requestQuarantineReason()
+deactivate inspectionService
+
+controller --> staff: showQuarantineForm()
+deactivate controller
+
+staff -> controller: submitQuarantineDetails(receiptId, reason, photoUrl)
+activate controller
+
+controller -> quarantineService: quarantineReturnGoods(receiptId, reason, photoUrl)
+activate quarantineService
+
+quarantineService -> db: saveQuarantineRecord(receiptId, reason, photoUrl)
+activate db
+db --> quarantineService: recordId
+deactivate db
+
+quarantineService -> stockService: moveStockToQuarantine(receiptId)
+activate stockService
+stockService -> db: updateStockStatus(receiptId, "Quarantined")
+activate db
+db --> stockService: statusUpdated
+deactivate db
+stockService -> db: changePhysicalLocation(receiptId, "QuarantineZone")
+activate db
+db --> stockService: locationChanged
+deactivate db
+stockService -> db: excludeFromAvailableStock(receiptId)
+activate db
+db --> stockService: excluded
+deactivate db
+stockService --> quarantineService: moved
+deactivate quarantineService
+
+quarantineService -> db: updateReturnDocumentStatus(receiptId, "Completed - Quarantined")
+activate db
+db --> quarantineService: docUpdated
+deactivate db
+
+quarantineService --> controller: quarantineDone
+deactivate quarantineService
+
+controller --> staff: showQuarantineSuccessMessage()
+deactivate controller
+
+@enduml

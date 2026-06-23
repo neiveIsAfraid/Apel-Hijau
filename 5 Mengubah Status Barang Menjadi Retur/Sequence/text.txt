@@ -1,0 +1,9 @@
+Alur Normal – Barang cocok dan layak → Ready for Putaway
+
+Alur Alternatif – Barang Tidak Layak → Karantina
+
+Alur Alternatif – Retur Manual (tanpa RMA, perlu persetujuan)
+Alur Alternatif – Retur Manual (tanpa RMA, perlu persetujuan)
+
+
+Alur Eksepsi – Barang Tidak Sesuai (ditolak)

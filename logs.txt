@@ -1,0 +1,26 @@
+Changed:
+Memproses Putaway Barang
+Membuat Pengajuan Pengadaan Barang
+Mengelola Data Customer: Pecah 4
+Melakukan Stock Opname Barang
+Menyelesaikan Selisih Stok Barang
+Ekspor Laporan Menjadi PDF
+Mengecek Stok Barang	
+Melakukan Pengadaan Barang
+Melakukan Quality Control Barang Masuk
+Menerima Barang Masuk
+Mengubah Sales Order Menjadi Delivery Order
+
+
+delete:
+Melihat Stok Barang
+
+### Prompt
+
+UC Desc:
+
+[**Insert UC Here**]
+
+PDF: Activity diagram untuk: [].
+aku ingin kamu pecah uc desc yang aku berikan menjadi 4: []. Sesuaikan gaya uc desc dengan format uc desc yang kuberikan
+

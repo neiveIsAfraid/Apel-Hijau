@@ -1,0 +1,124 @@
+@startuml
+title Sequence Diagram - Stock Opname (Alternative Flow: Discrepancy → Admin Adjustment)
+
+actor "staff: StaffGudang" as staff
+actor "admin: AdminGudang" as admin
+
+participant ":StockOpnameController" as controller
+participant ":StockOpnameService" as opnameService
+participant ":AdjustmentService" as adjService
+participant ":Database" as db
+
+== Same initial steps until comparison (discrepancy found) ==
+staff -> controller: openStockOpnameMenu()
+activate staff
+activate controller
+controller -> opnameService: fetchAssignedLocations(staffId)
+activate opnameService
+opnameService -> db: findOpnameTasksByStaff(staffId)
+activate db
+db --> opnameService: locationList
+deactivate db
+opnameService --> controller: assignedLocations
+deactivate opnameService
+controller --> staff: displayLocationsForCount()
+deactivate controller
+
+staff -> controller: selectLocation(locationId)
+activate controller
+controller -> opnameService: getLocationDetail(locationId)
+activate opnameService
+opnameService -> db: findLocationAndExpectedStock(locationId)
+activate db
+db --> opnameService: locationDetail
+deactivate db
+opnameService --> controller: locationDetail
+deactivate opnameService
+controller --> staff: displayExpectedItems()
+deactivate controller
+
+staff -> controller: enterPhysicalCount(locationId, physicalQuantities)
+activate controller
+
+controller -> opnameService: validateItemsExist(locationId, physicalQuantities)
+activate opnameService
+opnameService -> db: getRegisteredItems(locationId)
+activate db
+db --> opnameService: registeredItems
+deactivate db
+opnameService --> controller: itemsValid
+deactivate opnameService
+
+controller -> opnameService: compareStock(locationId, physicalQuantities)
+activate opnameService
+opnameService -> db: getSystemBalances(locationId)
+activate db
+db --> opnameService: systemQuantities
+deactivate db
+opnameService --> controller: comparisonResult(discrepancyMap, isMatch=false)
+deactivate opnameService
+
+== Set to Pending Resolution ==
+controller -> opnameService: setPendingResolution(locationId, physicalQuantities, discrepancyMap)
+activate opnameService
+opnameService -> db: saveCountSheet(locationId, physicalQuantities, status="Pending Resolution")
+activate db
+db --> opnameService: sheetId
+deactivate db
+opnameService -> db: updateTaskStatus(locationId, "Pending Adjustment")
+activate db
+db --> opnameService: taskStatusUpdated
+deactivate db
+opnameService --> controller: pendingCreated
+deactivate opnameService
+
+controller --> staff: showDiscrepancyWarning(discrepancyMap)
+deactivate staff
+deactivate controller
+
+== Admin Review & Adjustment ==
+admin -> controller: reviewPendingAdjustment(locationId)
+activate admin
+activate controller
+
+controller -> adjService: getPendingAdjustments(locationId)
+activate adjService
+adjService -> db: findCountSheetByStatus(locationId, "Pending Resolution")
+activate db
+db --> adjService: pendingSheet
+deactivate db
+adjService --> controller: adjustmentNeeded(discrepancyMap)
+deactivate adjService
+
+controller --> admin: displayDiscrepancyAndReasonCodeForm()
+deactivate controller
+
+admin -> controller: submitAdjustment(locationId, reasonCode, correctedQuantities)
+activate controller
+
+controller -> adjService: applyInventoryAdjustment(locationId, reasonCode, correctedQuantities)
+activate adjService
+adjService -> db: updateSystemBalance(locationId, correctedQuantities, reasonCode)
+activate db
+db --> adjService: balanceUpdated
+deactivate db
+adjService -> db: updateCountSheetStatus(locationId, "Adjusted")
+activate db
+db --> adjService: sheetUpdated
+deactivate db
+adjService -> db: releaseLocationFreeze(locationId)
+activate db
+db --> adjService: unfrozen
+deactivate db
+adjService -> db: updateTaskStatus(locationId, "Completed")
+activate db
+db --> adjService: taskClosed
+deactivate db
+adjService --> controller: adjustmentCompleted
+deactivate adjService
+
+controller --> admin: showAdjustmentSuccess()
+deactivate controller
+deactivate admin
+
+@enduml

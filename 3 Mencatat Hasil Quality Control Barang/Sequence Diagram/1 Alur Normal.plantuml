@@ -1,0 +1,106 @@
+@startuml
+title Sequence Diagram - Mencatat Hasil QC Barang (Normal Flow)
+
+actor "qcStaff: StaffQC" as qc
+
+participant ":QCCheckController" as controller
+participant ":QCTaskService" as taskService
+participant ":InspectionService" as inspectionService
+participant ":StockService" as stockService
+participant ":Database" as db
+
+'== Step 1-2: Load Pending QC Documents ==
+qc -> controller: openQCMenu()
+activate controller
+activate qc
+
+controller -> taskService: fetchPendingQCDocuments()
+activate taskService
+
+taskService -> db: findDocumentsByStatus("Pending QC")
+activate db
+db --> taskService: pendingDocList
+deactivate db
+
+taskService --> controller: pendingDocuments
+deactivate taskService
+
+controller --> qc: displayPendingDocuments()
+deactivate controller
+
+'== Step 3: Select Document ==
+qc -> controller: selectDocument(docId)
+activate controller
+
+controller -> taskService: getDocumentDetail(docId)
+activate taskService
+
+taskService -> db: findDocumentById(docId)
+activate db
+db --> taskService: documentData
+deactivate db
+
+taskService --> controller: documentDetail
+deactivate taskService
+
+controller --> qc: showChecklistForm()
+deactivate controller
+
+'== Step 4: Validate Each Item (Loop) ==
+loop for each item in document
+    qc -> controller: submitInspectionResult(itemId, "Lolos", notes)
+    activate controller
+    
+    controller -> inspectionService: validateItem(itemId, result, notes)
+    activate inspectionService
+    
+    inspectionService -> db: saveInspectionRecord(itemId, result, notes)
+    activate db
+    db --> inspectionService: saveSuccess
+    deactivate db
+    
+    inspectionService --> controller: validationCompleted
+    deactivate inspectionService
+    
+    controller --> qc: displayNextItemOrComplete()
+    deactivate controller
+end
+
+'== Step 5-6: Finalize Inspection ==
+qc -> controller: finalizeInspection(docId)
+activate controller
+
+controller -> inspectionService: completeInspection(docId)
+activate inspectionService
+
+inspectionService -> db: getAllInspectionResults(docId)
+activate db
+db --> inspectionService: itemResults
+deactivate db
+
+alt all items pass
+    inspectionService -> stockService: updateStockStatus(docId, "ReadyForPutaway")
+    activate stockService
+    
+    stockService -> db: changeItemStatus(docId, "ReadyForPutaway")
+    activate db
+    db --> stockService: statusUpdated
+    deactivate db
+    
+    stockService --> inspectionService: stockUpdateDone
+    deactivate stockService
+    
+    inspectionService -> db: setDocumentStatus(docId, "Completed")
+    activate db
+    db --> inspectionService: docUpdated
+    deactivate db
+    
+    inspectionService --> controller: inspectionCompleted
+else (not possible in this flow)
+end
+
+controller --> qc: showSuccessMessage()
+deactivate controller
+deactivate qc
+
+@enduml
